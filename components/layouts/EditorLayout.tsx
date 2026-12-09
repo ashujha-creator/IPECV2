@@ -37,7 +37,6 @@ console.log("Hello from JavaScript");
 };
 import PublishDialog from "./publish-dialog";
 import { publishPlayground } from "@/lib/playground/publish-client";
-import { supabase } from "@/lib/supabase-browser";
 
 export default function EditorLayout() {
   const [activeFile, setActiveFile] = useState<FileType>("html");
@@ -204,31 +203,30 @@ export default function EditorLayout() {
     }));
   };
 
-  const handleUpload = async () => {
-    if (!site) return;
+ const handleUpload = async () => {
+  if (!site) return;
 
-    setIsUploading(true);
-    setUploadError(null);
+  setIsUploading(true);
+  setUploadError(null);
 
-    try {
-      await publishPlayground({
-        supabase,
-        playgroundId: site.id,
-        html: files.html,
-        css: files.css,
-        javascript: files.javascript,
-        assets: assets.map(({ id, name, file }) => ({ id, name, file })),
-      });
+  try {
+    await publishPlayground({
+      playgroundId: site.id,
+      html: files.html,
+      css: files.css,
+      javascript: files.javascript,
+      assets: assets.map(({ id, name, file }) => ({ id, name, file })),
+    });
 
-      setLastPublishedAt(new Date());
-    } catch (error) {
-      setUploadError(
-        error instanceof Error ? error.message : "Failed to upload.",
-      );
-    } finally {
-      setIsUploading(false);
-    }
-  };
+    setLastPublishedAt(new Date());
+  } catch (error) {
+    setUploadError(
+      error instanceof Error ? error.message : "Failed to upload.",
+    );
+  } finally {
+    setIsUploading(false);
+  }
+};
 
   const runPreview = () => {
     setPreviewDocument(createPreviewDocument());

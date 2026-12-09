@@ -1,5 +1,4 @@
-// Browser-side helper: prepare -> upload straight to Storage -> commit.
-import type { SupabaseClient } from "@supabase/supabase-js";
+// Browser-side helper: prepare -> upload straight to server storage -> commit.
 import { PLAYGROUND_CONFIG } from "@/lib/playground/config";
 import { mapLimit } from "@/lib/playground/map-limit";
 import type {
@@ -8,7 +7,6 @@ import type {
 } from "@/lib/playground/dto/publish.dto";
 
 export interface PublishInput {
-  supabase: SupabaseClient; // your browser Supabase client (anon key is fine)
   playgroundId: string;
   html: string;
   css: string;
@@ -27,10 +25,31 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return json as T;
 }
 
+async function uploadAsset(
+  uploadUrl: string,
+  token: string,
+  contentType: string,
+  file: File,
+): Promise<void> {
+  const response = await fetch(uploadUrl, {
+    method: "PUT",
+    headers: {
+      "Content-Type": contentType,
+      "x-upload-token": token,
+    },
+    body: file,
+  });
+
+  if (!response.ok) {
+    const json = await response.json().catch(() => ({}));
+    throw new Error(json.error ?? `Upload failed for ${file.name}.`);
+  }
+}
+
 export async function publishPlayground(
   input: PublishInput,
 ): Promise<CommitResponseDto> {
-  const { supabase, playgroundId, html, css, javascript, assets } = input;
+  const { playgroundId, html, css, javascript, assets } = input;
   const base = `/api/playgrounds/${playgroundId}/publish`;
 
   // Same list, same order in both calls: the server derives the file paths from it.
@@ -45,10 +64,7 @@ export async function publishPlayground(
     const file = fileById.get(u.id);
     if (!file) throw new Error(`Missing file for asset ${u.id}.`);
 
-    const { error } = await supabase.storage
-      .from(prepared.bucket)
-      .uploadToSignedUrl(u.key, u.token, file, { contentType: u.contentType });
-    if (error) throw new Error(`Upload failed: ${error.message}`);
+    await uploadAsset(`${base}/upload`, u.token, u.contentType, file);
   });
 
   return postJson<CommitResponseDto>(`${base}/commit`, {

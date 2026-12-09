@@ -24,6 +24,8 @@ export async function GET(request: NextRequest) {
     select: { id: true },
   });
 
+  console.log("Slug check for:", slug, "Existing:", existing);
+
   if (existing) {
     return NextResponse.json({
       available: false,

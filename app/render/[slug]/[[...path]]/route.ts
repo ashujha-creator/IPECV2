@@ -1,20 +1,8 @@
-// app/render/[slug]/[...path]/route.ts
-//
-// Serves one published file per request, e.g. /render/my-site/index.html,
-// /render/my-site/style.css, /render/my-site/assets/logo.png.
-// The public page embeds /render/<slug>/<entryFile> in a sandboxed iframe, so the browser
-// resolves every relative URL in the user's HTML against this route on its own.
-//
-// Caching model: the *URL* is stable but the *content* changes on every publish, so the
-// browser revalidates with an ETag (the storage key contains the publishId, so it changes
-// on every publish). Unchanged files answer 304 without touching Storage.
-
 import { cacheLife, cacheTag } from "next/cache";
-import { prisma } from "@/lib/prisma"; // adjust to your Prisma client singleton
+import { prisma } from "@/lib/prisma";
 import { playgroundTag } from "@/lib/playground-cache";
-import { PLAYGROUND_CONFIG } from "@/lib/playground/config";
-import { RENDER_SANDBOX } from "@/lib/render-sandbox"; // e.g. "allow-scripts allow-forms allow-popups"
-import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { storageRepository } from "@/lib/playground/container";
+import { RENDER_SANDBOX } from "@/lib/render-sandbox";
 
 type Ctx = {
   params: Promise<{
@@ -67,7 +55,7 @@ export async function GET(request: Request, { params }: Ctx) {
     ? `${file.contentType}; charset=utf-8`
     : file.contentType;
 
-  const headers = {
+  const headers: Record<string, string> = {
     "Content-Type": contentType, // from the DB (derived from the extension), never sniffed
     ETag: etag,
     "Cache-Control": "public, max-age=0, must-revalidate",
@@ -84,14 +72,12 @@ export async function GET(request: Request, { params }: Ctx) {
     return new Response(null, { status: 304, headers });
   }
 
-  const { data, error } = await supabaseAdmin.storage
-    .from(PLAYGROUND_CONFIG.bucket)
-    .download(file.storageKey);
-
-  if (error || !data) {
-    console.error("[render] storage download failed", file.storageKey, error);
+  const stored = await storageRepository.readStream(file.storageKey);
+  if (!stored) {
+    console.error("[render] local file missing", file.storageKey);
     return notFound();
   }
 
-  return new Response(data.stream(), { headers });
+  headers["Content-Length"] = String(stored.size);
+  return new Response(stored.stream, { headers });
 }
