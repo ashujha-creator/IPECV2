@@ -18,7 +18,6 @@ import crypto from "node:crypto";
 import { z } from "zod";
 import { auth } from "@/lib/auth"; // adjust to your better-auth export
 import { prisma } from "@/lib/prisma"; // adjust to your Prisma client singleton
-import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 // ───────────────────────── limits & allowlists ─────────────────────────
 

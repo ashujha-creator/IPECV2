@@ -1,7 +1,11 @@
+
 "use client";
 
 import * as React from "react";
 import Link from "next/link";
+import Image from "next/image";
+import { usePathname, useRouter } from "next/navigation";
+
 import {
   LayoutDashboard,
   Users,
@@ -10,6 +14,8 @@ import {
   ChevronDown,
   FolderKanban,
   FileText,
+  Loader2,
+  AlertCircle,
 } from "lucide-react";
 
 import {
@@ -24,17 +30,13 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import Image from "next/image";
-import { signOut } from "@/lib/auth-client";
-import { useState } from "react";
-import { useRouter } from "next/dist/client/components/navigation";
 
-// Simple navigation configuration with menus and submenus
+import { signOut } from "@/lib/auth-client";
+
 const navItems = [
   {
     title: "Dashboard",
     icon: LayoutDashboard,
-    url: "/dashboard",
     items: [
       { title: "Overview", url: "/dashboard/overview" },
       { title: "Analytics", url: "/dashboard/analytics" },
@@ -43,7 +45,6 @@ const navItems = [
   {
     title: "Management",
     icon: Users,
-    url: "#",
     items: [
       { title: "Users", url: "/management/users" },
       { title: "Roles", url: "/management/roles" },
@@ -61,48 +62,101 @@ const navItems = [
   },
 ];
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
-  // Track which dropdown menus are open
+function isRouteActive(pathname: string, url: string) {
+  return pathname === url || pathname.startsWith(`${url}/`);
+}
+
+export function AppSidebar({
+  ...props
+}: React.ComponentProps<typeof Sidebar>) {
+  const router = useRouter();
+  const pathname = usePathname();
+
   const [openMenus, setOpenMenus] = React.useState<Record<string, boolean>>({
-    Dashboard: true, // Default open section
+    Dashboard: true,
+    Management: false,
   });
 
+  const [loading, setLoading] = React.useState(false);
+  const [logoutError, setLogoutError] = React.useState("");
+
+  // Automatically expand the section containing the active page.
+  React.useEffect(() => {
+    setOpenMenus((previous) => {
+      const updated = { ...previous };
+
+      for (const item of navItems) {
+        if (
+          item.items?.some((subItem) =>
+            isRouteActive(pathname, subItem.url)
+          )
+        ) {
+          updated[item.title] = true;
+        }
+      }
+
+      return updated;
+    });
+  }, [pathname]);
+
   const toggleMenu = (title: string) => {
-    setOpenMenus((prev) => ({ ...prev, [title]: !prev[title] }));
+    setOpenMenus((previous) => ({
+      ...previous,
+      [title]: !previous[title],
+    }));
   };
 
-  const router = useRouter();
-  const [loading, setLoading] = useState(false);
   const handleSignOut = async () => {
+    if (loading) return;
+
     setLoading(true);
-    await signOut({
-      fetchOptions: {
-        onSuccess: () => {
-          router.push("/sign-in");
-          router.refresh();
+    setLogoutError("");
+
+    try {
+      await signOut({
+        fetchOptions: {
+          onSuccess: () => {
+            router.replace("/sign-in");
+            router.refresh();
+          },
+          onError: () => {
+            setLogoutError("Sign out failed. Please try again.");
+          },
         },
-      },
-    });
+      });
+    } catch {
+      setLogoutError("Unable to connect. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      {/* HEADER: Company Logo & Name */}
-      <SidebarHeader>
+      {/* Brand */}
+      <SidebarHeader className="border-b border-sidebar-border">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton size="lg" className="pointer-events-none">
-              <div className="relative flex aspect-square size-10 items-center justify-center rounded-lg overflow-hidden bg-sidebar-primary">
+            <SidebarMenuButton
+              size="lg"
+              tooltip="IPEC Workspace"
+              className="pointer-events-none"
+            >
+              <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-sidebar-primary">
                 <Image
                   src="/logo1.png"
-                  alt="Enryu Logo"
+                  alt="IPEC Logo"
                   width={100}
                   height={100}
-                  className="object-cover"
+                  className="size-full object-cover"
+                  priority
                 />
               </div>
-              <div className="grid flex-1 text-left text-sm leading-tight">
-                <span className="truncate font-semibold">IPEC</span>
+
+              <div className="grid min-w-0 flex-1 text-left leading-tight">
+                <span className="truncate text-sm font-semibold">
+                  IPEC
+                </span>
                 <span className="truncate text-xs text-muted-foreground">
                   Workspace
                 </span>
@@ -112,57 +166,96 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarMenu>
       </SidebarHeader>
 
-      {/* CONTENT: Menus & Submenus */}
+      {/* Navigation */}
       <SidebarContent>
         <SidebarGroup>
-          <SidebarGroupLabel>Platform</SidebarGroupLabel>
+          <SidebarGroupLabel className="px-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Workspace
+          </SidebarGroupLabel>
+
           <SidebarMenu>
             {navItems.map((item) => {
-              const hasSubmenu = item.items && item.items.length > 0;
-              const isOpen = openMenus[item.title];
+              const Icon = item.icon;
+              const hasSubmenu = Boolean(item.items?.length);
+              const isOpen = Boolean(openMenus[item.title]);
+
+              const sectionActive = item.items?.some((subItem) =>
+                isRouteActive(pathname, subItem.url)
+              );
+
+              const directActive = item.url
+                ? isRouteActive(pathname, item.url)
+                : false;
 
               return (
                 <SidebarMenuItem key={item.title}>
                   {hasSubmenu ? (
-                    // Menu with Submenus
-                    <div>
+                    <>
                       <SidebarMenuButton
                         onClick={() => toggleMenu(item.title)}
                         tooltip={item.title}
-                        className="w-full justify-between cursor-pointer"
+                        isActive={Boolean(sectionActive)}
+                        className="cursor-pointer"
+                        aria-expanded={isOpen}
+                        aria-label={`${item.title} menu`}
                       >
-                        <div className="flex items-center gap-2">
-                          <item.icon className="size-4" />
-                          <span>{item.title}</span>
-                        </div>
+                        <Icon className="size-4 shrink-0" />
+
+                        <span className="flex-1 truncate">
+                          {item.title}
+                        </span>
+
                         <ChevronDown
-                          className={`size-4 transition-transform duration-200 ${
+                          className={`ml-auto size-4 shrink-0 transition-transform duration-200 ${
                             isOpen ? "rotate-180" : ""
                           }`}
                         />
                       </SidebarMenuButton>
 
-                      {isOpen && (
-                        <div className="ml-6 mt-1 flex flex-col gap-1 border-l pl-2">
-                          {item.items?.map((sub) => (
-                            <Link
-                              key={sub.title}
-                              href={sub.url}
-                              className="block rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors"
-                            >
-                              {sub.title}
-                            </Link>
-                          ))}
+                      <div
+                        className={`grid transition-[grid-template-rows] duration-200 ease-in-out ${
+                          isOpen
+                            ? "grid-rows-[1fr]"
+                            : "grid-rows-[0fr]"
+                        }`}
+                      >
+                        <div className="overflow-hidden">
+                          <div className="ml-4 mt-1 flex flex-col gap-1 border-l border-sidebar-border py-1 pl-3">
+                            {item.items?.map((subItem) => {
+                              const active = isRouteActive(
+                                pathname,
+                                subItem.url
+                              );
+
+                              return (
+                                <SidebarMenuButton
+                                  key={subItem.url}
+                                  render={
+                                    <Link href={subItem.url} />
+                                  }
+                                  size="sm"
+                                  isActive={active}
+                                  tooltip={subItem.title}
+                                  className="text-muted-foreground"
+                                >
+                                  <span className="truncate">
+                                    {subItem.title}
+                                  </span>
+                                </SidebarMenuButton>
+                              );
+                            })}
+                          </div>
                         </div>
-                      )}
-                    </div>
+                      </div>
+                    </>
                   ) : (
-                    // Direct Link Menu
-                    <SidebarMenuButton tooltip={item.title}>
-                      <Link href={item.url} className="flex items-center gap-2">
-                        <item.icon className="size-4" />
-                        <span>{item.title}</span>
-                      </Link>
+                    <SidebarMenuButton
+                      render={<Link href={item.url!} />}
+                      tooltip={item.title}
+                      isActive={directActive}
+                    >
+                      <Icon className="size-4 shrink-0" />
+                      <span className="truncate">{item.title}</span>
                     </SidebarMenuButton>
                   )}
                 </SidebarMenuItem>
@@ -172,27 +265,46 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
         </SidebarGroup>
       </SidebarContent>
 
-      {/* FOOTER: Settings & Logout */}
-      <SidebarFooter>
+      {/* Footer */}
+      <SidebarFooter className="border-t border-sidebar-border">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton tooltip="Settings">
-              <Link href="/settings" className="flex items-center gap-2">
-                <Settings className="size-4" />
-                <span>Settings</span>
-              </Link>
+            <SidebarMenuButton
+              render={<Link href="/settings" />}
+              tooltip="Settings"
+              isActive={isRouteActive(pathname, "/settings")}
+            >
+              <Settings className="size-4 shrink-0" />
+              <span>Settings</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+
           <SidebarMenuItem>
             <SidebarMenuButton
-              tooltip="Logout"
-              className="text-destructive hover:text-destructive hover:bg-destructive/10"
+              tooltip="Sign out"
+              disabled={loading}
               onClick={handleSignOut}
+              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
             >
-              <LogOut className="size-4" />
-              <span>Logout</span>
+              {loading ? (
+                <Loader2 className="size-4 shrink-0 animate-spin" />
+              ) : (
+                <LogOut className="size-4 shrink-0" />
+              )}
+
+              <span>{loading ? "Signing out..." : "Sign out"}</span>
             </SidebarMenuButton>
           </SidebarMenuItem>
+
+          {logoutError && (
+            <li
+              role="alert"
+              className="flex items-start gap-2 rounded-md bg-destructive/10 p-2 text-xs text-destructive"
+            >
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" />
+              <span>{logoutError}</span>
+            </li>
+          )}
         </SidebarMenu>
       </SidebarFooter>
 
