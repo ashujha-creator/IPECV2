@@ -1,21 +1,24 @@
-/* eslint-disable react-hooks/exhaustive-deps */
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import CodeEditor from "./code-editor";
 import Preview from "./preview";
-import { FileType, ProjectFiles, ProjectAsset } from "./types";
 import AssetsPanel from "./assets-pannel";
+import PublishDialog from "./publish-dialog";
 import { replaceAssetReferences } from "./asset-utils";
-const initialFiles = {
+import type { FileType, ProjectAsset, ProjectFiles } from "./types";
+import { ASSET_TYPES, PLAYGROUND_CONFIG } from "@/lib/playground/config";
+import {
+  publishPlayground,
+  type PublishProgress,
+} from "@/lib/playground/publish-client";
+
+const initialFiles: ProjectFiles = {
   html: `<div class="card">
   <h1>Hello World</h1>
   <p>Edit the code and see the preview.</p>
 </div>`,
-
-  css: `
-body {
+  css: `body {
   font-family: Arial, sans-serif;
   padding: 40px;
 }
@@ -28,122 +31,33 @@ body {
 
 h1 {
   color: #2563eb;
-}
-`,
-
-  javascript: `
-console.log("Hello from JavaScript");
-`,
+}`,
+  javascript: `console.log("Hello from JavaScript");`,
 };
-import PublishDialog from "./publish-dialog";
-import { publishPlayground } from "@/lib/playground/publish-client";
 
-export default function EditorLayout() {
-  const [activeFile, setActiveFile] = useState<FileType>("html");
-  const [isPreviewMaximized, setIsPreviewMaximized] = useState(false);
-  const [files, setFiles] = useState<ProjectFiles>(initialFiles);
+type MobilePane = "code" | "preview" | "assets";
 
-  const updateFile = (file: FileType, value: string) => {
-    setFiles((previous) => ({
-      ...previous,
-      [file]: value,
-    }));
-  };
+function escapeClosingTag(code: string, tagName: "script" | "style"): string {
+  const pattern = new RegExp(`</(${tagName})`, "gi");
+  return code.replace(pattern, "<\\/$1");
+}
 
-  const [assets, setAssets] = useState<ProjectAsset[]>([]);
-  const [previewDocument, setPreviewDocument] = useState(() => {
-    return `
-<!DOCTYPE html>
+function buildPreviewHtml(
+  currentFiles: ProjectFiles,
+  currentAssets: ProjectAsset[],
+): string {
+  const html = replaceAssetReferences(currentFiles.html, currentAssets);
+  const css = escapeClosingTag(
+    replaceAssetReferences(currentFiles.css, currentAssets),
+    "style",
+  );
+  const javascript = escapeClosingTag(currentFiles.javascript, "script");
+
+  return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-
-  <meta
-    name="viewport"
-    content="width=device-width, initial-scale=1.0"
-  />
-
-  <style>
-  ${replaceAssetReferences(files.css, assets)}
-  </style>
-</head>
-
-<body>
- ${replaceAssetReferences(files.html, assets)}
-
-
-  <script>
-    ${files.javascript}
-  </script>
-</body>
-</html>
-`;
-  });
-  const [site, setSite] = useState<{ id: string; slug: string } | null>(null);
-  const [isPublishOpen, setIsPublishOpen] = useState(false);
-  const [isUploading, setIsUploading] = useState(false);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [lastPublishedAt, setLastPublishedAt] = useState<Date | null>(null);
-  const addAssets = async (files: File[]) => {
-    try {
-      const newAssets: ProjectAsset[] = [];
-
-      for (const file of files) {
-        const dataUrl = await fileToDataUrl(file);
-
-        console.log("Asset loaded:", {
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          dataUrlStart: dataUrl.substring(0, 50),
-        });
-
-        newAssets.push({
-          id: crypto.randomUUID(),
-          name: file.name,
-          type: file.type,
-          size: file.size,
-          file,
-          dataUrl,
-        });
-      }
-
-      setAssets((previous) => [...previous, ...newAssets]);
-    } catch (error) {
-      console.error("Failed to add assets:", error);
-    }
-  };
-
-  const removeAsset = (assetId: string) => {
-    setAssets((previous) => {
-      const asset = previous.find((item) => item.id === assetId);
-
-      if (asset) {
-        URL.revokeObjectURL(asset.dataUrl);
-      }
-
-      return previous.filter((item) => item.id !== assetId);
-    });
-  };
-
-  const createPreviewDocument = () => {
-    const html = replaceAssetReferences(files.html, assets);
-
-    const css = replaceAssetReferences(files.css, assets);
-
-    const javascript = files.javascript;
-
-    return `
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-
-  <meta
-    name="viewport"
-    content="width=device-width, initial-scale=1.0"
-  />
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta
     http-equiv="Content-Security-Policy"
     content="
@@ -154,47 +68,132 @@ export default function EditorLayout() {
       font-src data: blob:;
     "
   />
-
-  <style>
-    ${css}
-  </style>
+  <style>${css}</style>
 </head>
-
 <body>
   ${html}
-
-  <script>
-    ${javascript}
-  </script>
+  <script>${javascript}</script>
 </body>
-</html>
-`;
+</html>`;
+}
+
+function formatProgressLabel(progress: PublishProgress | null): string {
+  if (!progress) return "Uploading…";
+  if (progress.stage === "preparing") return "Preparing…";
+  if (progress.stage === "uploading") {
+    return `Uploading ${progress.completed}/${progress.total}…`;
+  }
+  return "Finalizing…";
+}
+
+export default function EditorLayout() {
+  const [activeFile, setActiveFile] = useState<FileType>("html");
+  const [mobilePane, setMobilePane] = useState<MobilePane>("code");
+  const [isAssetsOpenDesktop, setIsAssetsOpenDesktop] = useState(true);
+  const [isPreviewMaximized, setIsPreviewMaximized] = useState(false);
+
+  const [files, setFiles] = useState<ProjectFiles>(initialFiles);
+  const [assets, setAssets] = useState<ProjectAsset[]>([]);
+  const [previewDocument, setPreviewDocument] = useState<string>(() =>
+    buildPreviewHtml(initialFiles, []),
+  );
+
+  const [site, setSite] = useState<{ id: string; slug: string } | null>(null);
+  const [isPublishOpen, setIsPublishOpen] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] =
+    useState<PublishProgress | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [lastPublishedAt, setLastPublishedAt] = useState<Date | null>(null);
+  const [copiedSlug, setCopiedSlug] = useState(false);
+
+  const assetsRef = useRef<ProjectAsset[]>(assets);
+  assetsRef.current = assets;
+
+  const uploadAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+      for (const asset of assetsRef.current) {
+        URL.revokeObjectURL(asset.dataUrl);
+      }
+    };
+  }, []);
+
+  const updateFile = (file: FileType, value: string) => {
+    setFiles((previous) => ({
+      ...previous,
+      [file]: value,
+    }));
   };
 
-  const fileToDataUrl = (file: File): Promise<string> => {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
+  const addAssets = async (incomingFiles: File[]) => {
+    setBannerError(null);
 
-      reader.onload = () => {
-        if (typeof reader.result !== "string") {
-          reject(new Error("Could not convert file to Data URL"));
-          return;
-        }
+    const remainingSlots = PLAYGROUND_CONFIG.maxAssets - assets.length;
+    if (remainingSlots <= 0) {
+      setBannerError(
+        `Maximum of ${PLAYGROUND_CONFIG.maxAssets} assets reached.`,
+      );
+      return;
+    }
 
-        resolve(reader.result);
-      };
+    const maxMb = Math.round(PLAYGROUND_CONFIG.maxAssetBytes / (1024 * 1024));
+    const validAssets: ProjectAsset[] = [];
+    const rejectedReasons: string[] = [];
 
-      reader.onerror = () => {
-        reject(reader.error ?? new Error("Failed to read file"));
-      };
+    for (const file of incomingFiles.slice(0, remainingSlots)) {
+      const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+      if (!ext || !(ext in ASSET_TYPES)) {
+        rejectedReasons.push(`"${file.name}" has an unsupported file type.`);
+        continue;
+      }
+      if (file.size > PLAYGROUND_CONFIG.maxAssetBytes) {
+        rejectedReasons.push(`"${file.name}" exceeds the ${maxMb} MB limit.`);
+        continue;
+      }
 
-      reader.readAsDataURL(file);
+      const objectUrl = URL.createObjectURL(file);
+      validAssets.push({
+        id: crypto.randomUUID(),
+        name: file.name,
+        type: file.type || ASSET_TYPES[ext],
+        size: file.size,
+        file,
+        dataUrl: objectUrl,
+      });
+    }
+
+    if (incomingFiles.length > remainingSlots) {
+      rejectedReasons.push(
+        `Only ${remainingSlots} more asset(s) could be added (max ${PLAYGROUND_CONFIG.maxAssets}).`,
+      );
+    }
+
+    if (validAssets.length > 0) {
+      setAssets((previous) => [...previous, ...validAssets]);
+    }
+
+    if (rejectedReasons.length > 0) {
+      setBannerError(rejectedReasons[0]);
+    }
+  };
+
+  const removeAsset = (assetId: string) => {
+    setAssets((previous) => {
+      const target = previous.find((item) => item.id === assetId);
+      if (target) {
+        URL.revokeObjectURL(target.dataUrl);
+      }
+      return previous.filter((item) => item.id !== assetId);
     });
   };
+
   const insertAsset = (asset: ProjectAsset) => {
     const reference = `asset://${asset.id}`;
-
     setActiveFile("html");
+    setMobilePane("code");
 
     setFiles((previous) => ({
       ...previous,
@@ -203,38 +202,51 @@ export default function EditorLayout() {
     }));
   };
 
- const handleUpload = async () => {
-  if (!site) return;
+  const executeUpload = useCallback(
+    async (targetSite: { id: string; slug: string }) => {
+      if (isUploading || lastPublishedAt !== null) return;
 
-  setIsUploading(true);
-  setUploadError(null);
+      uploadAbortRef.current?.abort();
+      const controller = new AbortController();
+      uploadAbortRef.current = controller;
 
-  try {
-    await publishPlayground({
-      playgroundId: site.id,
-      html: files.html,
-      css: files.css,
-      javascript: files.javascript,
-      assets: assets.map(({ id, name, file }) => ({ id, name, file })),
-    });
+      setIsUploading(true);
+      setUploadProgress({ stage: "preparing" });
+      setBannerError(null);
 
-    setLastPublishedAt(new Date());
-  } catch (error) {
-    setUploadError(
-      error instanceof Error ? error.message : "Failed to upload.",
-    );
-  } finally {
-    setIsUploading(false);
-  }
-};
+      try {
+        await publishPlayground({
+          playgroundId: targetSite.id,
+          html: files.html,
+          css: files.css,
+          javascript: files.javascript,
+          assets: assets.map(({ id, name, file }) => ({ id, name, file })),
+          signal: controller.signal,
+          onProgress: setUploadProgress,
+        });
+
+        if (!controller.signal.aborted) {
+          setLastPublishedAt(new Date());
+        }
+      } catch (error) {
+        if ((error as { name?: string })?.name === "AbortError") return;
+        setBannerError(
+          error instanceof Error ? error.message : "Failed to upload.",
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsUploading(false);
+          setUploadProgress(null);
+        }
+      }
+    },
+    [assets, files.css, files.html, files.javascript, isUploading, lastPublishedAt],
+  );
 
   const runPreview = () => {
-    setPreviewDocument(createPreviewDocument());
+    setPreviewDocument(buildPreviewHtml(files, assets));
+    setMobilePane("preview");
   };
-
-  useEffect(() => {
-    setPreviewDocument(createPreviewDocument());
-  }, []);
 
   useEffect(() => {
     if (!isPreviewMaximized) return;
@@ -250,117 +262,181 @@ export default function EditorLayout() {
   }, [isPreviewMaximized]);
 
   const resetProject = () => {
+    const confirmed = window.confirm(
+      "Reset HTML, CSS, JavaScript, and attached assets back to the starter template?",
+    );
+    if (!confirmed) return;
+
+    for (const asset of assets) {
+      URL.revokeObjectURL(asset.dataUrl);
+    }
+
+    setAssets([]);
     setFiles(initialFiles);
-
-    setPreviewDocument(`
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8" />
-
-  <style>
-    ${initialFiles.css}
-  </style>
-</head>
-
-<body>
-  ${initialFiles.html}
-
-  <script>
-    ${initialFiles.javascript}
-  </script>
-</body>
-</html>
-`);
+    setBannerError(null);
+    setPreviewDocument(buildPreviewHtml(initialFiles, []));
   };
 
+  const copyLiveUrl = async () => {
+    if (!site) return;
+    const url = `${window.location.origin}/p/${site.slug}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedSlug(true);
+      setTimeout(() => setCopiedSlug(false), 2000);
+    } catch {
+      setBannerError("Could not copy URL to clipboard.");
+    }
+  };
+
+  const isUploaded = lastPublishedAt !== null;
+
   return (
-    <div className="flex h-screen flex-col bg-[#1e1e1e]">
-      {site && <span className="text-xs text-gray-400">/p/{site.slug}</span>}
-      {/* Top toolbar */}
-      <div className="flex h-12 shrink-0 items-center border-b border-gray-700 bg-[#252526]">
-        <button
-          type="button"
-          onClick={() => setActiveFile("html")}
-          className={`h-full px-5 text-sm ${
-            activeFile === "html" ? "bg-[#1e1e1e] text-white" : "text-gray-400"
-          }`}
-        >
-          HTML
-        </button>
+    <div className="flex h-dvh flex-col overflow-hidden bg-[#1e1e1e] text-white">
+      {/* Top Toolbar */}
+      <header className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-gray-700 bg-[#252526] px-2 py-1.5 sm:px-3">
+        {/* Left: Assets toggle + File tabs */}
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setIsAssetsOpenDesktop((prev) => !prev)}
+            className="hidden rounded px-2.5 py-1.5 text-xs font-medium text-gray-300 hover:bg-gray-700 lg:inline-flex"
+            title="Toggle Assets Sidebar"
+          >
+            Assets ({assets.length})
+          </button>
 
-        <button
-          type="button"
-          onClick={() => setActiveFile("css")}
-          className={`h-full px-5 text-sm ${
-            activeFile === "css" ? "bg-[#1e1e1e] text-white" : "text-gray-400"
-          }`}
-        >
-          CSS
-        </button>
+          <nav
+            aria-label="Editor files"
+            className="flex items-center rounded bg-[#1e1e1e] p-0.5"
+          >
+            {(["html", "css", "javascript"] as const).map((tab) => {
+              const label =
+                tab === "javascript" ? "JS" : tab.toUpperCase();
+              const isActive = activeFile === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    setActiveFile(tab);
+                    setMobilePane("code");
+                  }}
+                  className={`rounded px-3 py-1 text-xs font-medium transition-colors sm:px-4 sm:text-sm ${
+                    isActive
+                      ? "bg-[#2d2d30] text-white shadow-xs"
+                      : "text-gray-400 hover:text-gray-200"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </nav>
 
-        <button
-          type="button"
-          onClick={() => setActiveFile("javascript")}
-          className={`h-full px-5 text-sm ${
-            activeFile === "javascript"
-              ? "bg-[#1e1e1e] text-white"
-              : "text-gray-400"
-          }`}
-        >
-          JavaScript
-        </button>
+          <button
+            type="button"
+            onClick={resetProject}
+            className="ml-1 rounded bg-gray-700/80 px-2.5 py-1.5 text-xs font-medium text-gray-200 hover:bg-gray-600 sm:px-3"
+          >
+            Reset
+          </button>
+        </div>
 
-        <button
-          type="button"
-          onClick={resetProject}
-          className="rounded bg-gray-700 px-4 py-1.5 text-sm text-gray-200 hover:bg-gray-600"
-        >
-          Reset
-        </button>
-
-        <div className="ml-auto flex items-center gap-2 px-3">
+        {/* Right: Actions & Live Status */}
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={runPreview}
-            className="rounded bg-green-600 px-4 py-1.5 text-sm text-white hover:bg-green-700"
+            className="rounded bg-green-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-green-700 sm:px-4 sm:text-sm"
           >
             Run
           </button>
-          <button
-            type="button"
-            onClick={() => setIsPublishOpen(true)}
-            disabled={site !== null}
-            className="rounded bg-purple-600 px-4 py-1.5 text-sm text-white hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {site ? "Slug reserved" : "Publish"}
-          </button>
 
-          {site && (
+          {!site && (
             <button
               type="button"
-              onClick={handleUpload}
-              disabled={isUploading}
-              className="rounded bg-emerald-600 px-4 py-1.5 text-sm text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setIsPublishOpen(true)}
+              className="rounded bg-purple-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-purple-700 sm:px-4 sm:text-sm"
             >
-              {isUploading
-                ? "Uploading…"
-                : lastPublishedAt
-                  ? "Re-upload"
-                  : "Upload"}
+              Publish
             </button>
           )}
 
-          {lastPublishedAt && !isUploading && (
-            <span className="text-[11px] text-gray-500">
-              Published {lastPublishedAt.toLocaleTimeString()}
-            </span>
+          {/* Only shown if slug is reserved and initial upload has not yet succeeded */}
+          {site && !isUploaded && (
+            <button
+              type="button"
+              onClick={() => executeUpload(site)}
+              disabled={isUploading}
+              className="rounded bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50 sm:px-4 sm:text-sm"
+            >
+              {isUploading ? formatProgressLabel(uploadProgress) : "Upload"}
+            </button>
+          )}
+
+          {site && isUploaded && (
+            <div className="flex items-center gap-1.5 rounded border border-emerald-700/60 bg-emerald-950/40 px-2.5 py-1 text-xs">
+              <span className="h-2 w-2 rounded-full bg-emerald-400" />
+              <a
+                href={`/p/${site.slug}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-mono text-emerald-300 underline-offset-2 hover:underline"
+              >
+                /p/{site.slug}
+              </a>
+              <button
+                type="button"
+                onClick={copyLiveUrl}
+                className="ml-1 rounded bg-emerald-800/60 px-1.5 py-0.5 text-[11px] text-emerald-100 hover:bg-emerald-700/70"
+              >
+                {copiedSlug ? "Copied" : "Copy"}
+              </button>
+            </div>
           )}
         </div>
+      </header>
+
+      {/* Mobile / Tablet Pane Switcher (< lg) */}
+      <div className="flex shrink-0 border-b border-gray-700 bg-[#252526] lg:hidden">
+        {(
+          [
+            { id: "code", label: "Code" },
+            { id: "preview", label: "Preview" },
+            { id: "assets", label: `Assets (${assets.length})` },
+          ] as const
+        ).map((pane) => (
+          <button
+            key={pane.id}
+            type="button"
+            onClick={() => setMobilePane(pane.id)}
+            className={`flex-1 py-2 text-xs font-medium transition-colors ${
+              mobilePane === pane.id
+                ? "border-b-2 border-blue-500 bg-[#1e1e1e] text-white"
+                : "text-gray-400 hover:text-gray-200"
+            }`}
+          >
+            {pane.label}
+          </button>
+        ))}
       </div>
-      {uploadError && (
-        <div className="border-b border-gray-700 bg-red-950/40 px-3 py-1 text-xs text-red-400">
-          {uploadError}
+
+      {/* Dismissible Error Banner */}
+      {bannerError && (
+        <div
+          role="alert"
+          className="flex shrink-0 items-center justify-between gap-2 border-b border-red-800/60 bg-red-950/60 px-3 py-1.5 text-xs text-red-300"
+        >
+          <span>{bannerError}</span>
+          <button
+            type="button"
+            onClick={() => setBannerError(null)}
+            className="rounded px-1.5 py-0.5 text-red-200 hover:bg-red-900/60"
+            aria-label="Dismiss error"
+          >
+            ✕
+          </button>
         </div>
       )}
 
@@ -370,35 +446,50 @@ export default function EditorLayout() {
           onCreated={(created) => {
             setSite(created);
             setIsPublishOpen(false);
+            void executeUpload(created);
           }}
         />
       )}
 
-      {/* Main workspace */}
-      <div className="flex min-h-0 flex-1">
-        <div className="w-56 shrink-0 border-r border-gray-700">
+      {/* Main Responsive Workspace */}
+      <main className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Assets Panel */}
+        <aside
+          className={`${
+            mobilePane === "assets" ? "flex w-full" : "hidden"
+          } shrink-0 flex-col border-r border-gray-700 lg:w-60 ${
+            isAssetsOpenDesktop ? "lg:flex" : "lg:hidden"
+          }`}
+        >
           <AssetsPanel
             assets={assets}
             onAddAssets={addAssets}
             onRemoveAsset={removeAsset}
             onInsertAsset={insertAsset}
           />
-        </div>
-        {/* Code panel */}
-        <div className="w-1/2 min-w-0 border-r border-gray-700">
+        </aside>
+
+        {/* Code Editor Panel */}
+        <section
+          className={`${
+            mobilePane === "code" ? "flex w-full" : "hidden"
+          } min-w-0 flex-1 flex-col border-gray-700 lg:flex lg:border-r`}
+        >
           <CodeEditor
             language={activeFile}
             value={files[activeFile]}
             onChange={(value) => updateFile(activeFile, value)}
           />
-        </div>
+        </section>
 
-        {/* Preview panel */}
-        <div
+        {/* Live Preview Panel */}
+        <section
           className={
             isPreviewMaximized
-              ? "fixed inset-0 z-50 bg-white"
-              : "w-1/2 min-w-0 bg-white"
+              ? "fixed inset-0 z-50 flex flex-col bg-white"
+              : `${
+                  mobilePane === "preview" ? "flex w-full" : "hidden"
+                } min-w-0 flex-1 flex-col bg-white lg:flex`
           }
         >
           <div className="relative h-full w-full">
@@ -410,15 +501,15 @@ export default function EditorLayout() {
                   ? "Exit fullscreen (Esc)"
                   : "Maximize preview"
               }
-              className="absolute right-2 top-2 z-10 rounded bg-gray-800/80 px-2 py-1 text-xs text-white hover:bg-gray-800"
+              className="absolute right-2 top-2 z-10 rounded bg-gray-800/85 px-2.5 py-1 text-xs font-medium text-white shadow-xs hover:bg-gray-800"
             >
               {isPreviewMaximized ? "✕ Exit" : "⛶ Maximize"}
             </button>
 
             <Preview srcDoc={previewDocument} />
           </div>
-        </div>
-      </div>
+        </section>
+      </main>
     </div>
   );
 }

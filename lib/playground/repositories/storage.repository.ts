@@ -67,9 +67,11 @@ export class StorageRepository {
     }
   }
 
-  /** Issues signed upload tokens for each target key. */
-  async createUploadTokens(keys: string[]): Promise<string[]> {
-    return keys.map((key) => signUploadToken(key));
+ /** Issues signed upload tokens bound to key, MIME type, and size cap. */
+  async createUploadTokens(
+    items: Array<{ key: string; contentType: string; maxBytes: number }>,
+  ): Promise<string[]> {
+    return items.map((item) => signUploadToken(item));
   }
 
   /** Returns file sizes for everything directly inside a folder. */

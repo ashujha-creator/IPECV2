@@ -2,8 +2,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { PLAYGROUND_CONFIG } from "@/lib/playground/config";
 import { HttpError } from "@/lib/playground/error";
 
-interface UploadTokenPayload {
+export interface UploadTokenPayload {
   key: string;
+  contentType: string;
+  maxBytes: number;
   exp: number;
 }
 
@@ -17,9 +19,15 @@ function getSecret(): string {
   return secret;
 }
 
-export function signUploadToken(key: string): string {
+export function signUploadToken(params: {
+  key: string;
+  contentType: string;
+  maxBytes: number;
+}): string {
   const payload: UploadTokenPayload = {
-    key,
+    key: params.key,
+    contentType: params.contentType,
+    maxBytes: params.maxBytes,
     exp: Date.now() + PLAYGROUND_CONFIG.uploadTokenTtlMs,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString("base64url");
@@ -60,9 +68,15 @@ export function verifyUploadToken(token: string): UploadTokenPayload {
 
   if (
     typeof payload.key !== "string" ||
-    typeof payload.exp !== "number" ||
-    Date.now() > payload.exp
+    typeof payload.contentType !== "string" ||
+    typeof payload.maxBytes !== "number" ||
+    payload.maxBytes <= 0 ||
+    typeof payload.exp !== "number"
   ) {
+    throw new HttpError(401, "Malformed upload token payload.");
+  }
+
+  if (Date.now() > payload.exp) {
     throw new HttpError(401, "Upload token has expired.");
   }
 

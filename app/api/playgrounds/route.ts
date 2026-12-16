@@ -1,39 +1,51 @@
-import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth"; // ⚠️ adjust to your actual better-auth export
-import { prisma } from "@/lib/prisma"; // ⚠️ adjust to your actual Prisma client singleton
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
 import { validateSlugFormat } from "@/lib/slug";
+import { HttpError } from "@/lib/playground/error";
+import { handle, parseJson, requireUserId } from "@/lib/playground/http";
 
-export async function POST(request: NextRequest) {
-  const session = await auth.api.getSession({ headers: request.headers });
+const MAX_CREATE_BODY_BYTES = 4 * 1024;
 
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  }
+const createPlaygroundSchema = z.object({
+  slug: z.string().trim().toLowerCase().min(1, "Slug is required.").max(100),
+});
 
-  const body = await request.json().catch(() => null);
-  const slug = (typeof body?.slug === "string" ? body.slug : "")
-    .trim()
-    .toLowerCase();
+function isPrismaUniqueViolation(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    (error as { code: unknown }).code === "P2002"
+  );
+}
+
+export const POST = handle(async (request) => {
+  const userId = await requireUserId(request);
+  const { slug } = await parseJson(
+    request,
+    createPlaygroundSchema,
+    MAX_CREATE_BODY_BYTES,
+  );
 
   const formatCheck = validateSlugFormat(slug);
   if (!formatCheck.valid) {
-    return NextResponse.json({ error: formatCheck.reason }, { status: 400 });
+    throw new HttpError(400, formatCheck.reason ?? "Invalid slug format.");
   }
 
-  const existing = await prisma.playground.findUnique({ where: { slug } });
-  if (existing) {
-    return NextResponse.json(
-      { error: "That slug is already taken." },
-      { status: 409 },
-    );
+  try {
+    const playground = await prisma.playground.create({
+      data: {
+        slug,
+        ownerId: userId,
+      },
+    });
+
+    return NextResponse.json({ playground }, { status: 201 });
+  } catch (error) {
+    if (isPrismaUniqueViolation(error)) {
+      throw new HttpError(409, "That slug is already taken.");
+    }
+    throw error;
   }
-
-  const playground = await prisma.playground.create({
-    data: {
-      slug,
-      ownerId: session.user.id,
-    },
-  });
-
-  return NextResponse.json({ playground }, { status: 201 });
-}
+}, "Failed to create playground.");

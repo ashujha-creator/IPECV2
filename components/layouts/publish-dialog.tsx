@@ -1,4 +1,3 @@
-/* eslint-disable react-hooks/set-state-in-effect */
 "use client";
 
 import { useEffect, useState } from "react";
@@ -32,13 +31,17 @@ export default function PublishDialog({
     }
 
     setStatus({ state: "checking" });
+    const controller = new AbortController();
 
     const timeout = setTimeout(async () => {
       try {
         const response = await fetch(
           `/api/playgrounds/check-slug?slug=${encodeURIComponent(trimmed)}`,
+          { signal: controller.signal },
         );
         const data = await response.json();
+
+        if (controller.signal.aborted) return;
 
         if (data.available) {
           setStatus({ state: "available" });
@@ -48,19 +51,34 @@ export default function PublishDialog({
             reason: data.reason ?? "That slug is taken.",
           });
         }
-      } catch {
+      } catch (error) {
+        if ((error as { name?: string })?.name === "AbortError") return;
         setStatus({
           state: "unavailable",
           reason: "Could not check slug right now.",
         });
       }
-    }, 400);
+    }, 350);
 
-    return () => clearTimeout(timeout);
+    return () => {
+      clearTimeout(timeout);
+      controller.abort();
+    };
   }, [slug]);
 
-  const handleSubmit = async () => {
-    if (status.state !== "available") return;
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isSubmitting) {
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSubmitting, onClose]);
+
+  const handleSubmit = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (status.state !== "available" || isSubmitting) return;
 
     setIsSubmitting(true);
     setSubmitError(null);
@@ -81,34 +99,56 @@ export default function PublishDialog({
 
       onCreated({ id: data.playground.id, slug: data.playground.slug });
     } catch {
-      setSubmitError("Failed to create playground.");
+      setSubmitError("Network error while creating playground.");
     } finally {
       setIsSubmitting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60">
-      <div className="w-80 rounded-lg bg-[#252526] p-4 text-white shadow-xl">
-        <h2 className="text-sm font-medium">Choose a slug</h2>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="publish-dialog-title"
+      onClick={() => {
+        if (!isSubmitting) onClose();
+      }}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs"
+    >
+      <form
+        onSubmit={handleSubmit}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-sm rounded-lg border border-gray-700 bg-[#252526] p-5 text-white shadow-xl"
+      >
+        <h2 id="publish-dialog-title" className="text-base font-medium">
+          Reserve a playground URL
+        </h2>
         <p className="mt-1 text-xs text-gray-400">
-          Your playground will be published at /p/&lt;slug&gt;
+          Your playground will be hosted at{" "}
+          <span className="font-mono text-gray-300">
+            /p/{slug.trim().toLowerCase() || "<slug>"}
+          </span>
         </p>
 
         <input
           autoFocus
           value={slug}
-          onChange={(event) => setSlug(event.target.value)}
+          disabled={isSubmitting}
+          onChange={(event) => {
+            setSlug(event.target.value);
+            if (submitError) setSubmitError(null);
+          }}
           placeholder="my-cool-page"
-          className="mt-3 w-full rounded bg-[#1e1e1e] px-2 py-1.5 text-sm outline-none ring-1 ring-gray-700 focus:ring-blue-500"
+          aria-label="Playground slug"
+          className="mt-3 w-full rounded bg-[#1e1e1e] px-3 py-2 text-sm text-white outline-none ring-1 ring-gray-700 focus:ring-blue-500 disabled:opacity-60"
         />
 
-        <div className="mt-1 h-4 text-[11px]">
+        <div className="mt-1.5 min-h-4 text-xs" aria-live="polite">
           {status.state === "checking" && (
             <span className="text-gray-400">Checking availability…</span>
           )}
           {status.state === "available" && (
-            <span className="text-green-400">Available</span>
+            <span className="text-emerald-400">✓ Available</span>
           )}
           {status.state === "unavailable" && (
             <span className="text-red-400">{status.reason}</span>
@@ -116,27 +156,29 @@ export default function PublishDialog({
         </div>
 
         {submitError && (
-          <p className="mt-1 text-[11px] text-red-400">{submitError}</p>
+          <p className="mt-1.5 rounded bg-red-950/50 px-2.5 py-1.5 text-xs text-red-300">
+            {submitError}
+          </p>
         )}
 
-        <div className="mt-3 flex justify-end gap-2">
+        <div className="mt-4 flex justify-end gap-2">
           <button
             type="button"
+            disabled={isSubmitting}
             onClick={onClose}
-            className="rounded px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700"
+            className="rounded px-3 py-1.5 text-xs text-gray-300 hover:bg-gray-700 disabled:opacity-50"
           >
             Cancel
           </button>
           <button
-            type="button"
+            type="submit"
             disabled={status.state !== "available" || isSubmitting}
-            onClick={handleSubmit}
-            className="rounded bg-blue-600 px-3 py-1.5 text-xs font-medium hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+            className="rounded bg-blue-600 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isSubmitting ? "Creating…" : "Create"}
+            {isSubmitting ? "Reserving…" : "Reserve & Continue"}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 }

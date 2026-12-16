@@ -1,30 +1,33 @@
-import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/lib/auth"; // ⚠️ adjust to your actual better-auth export
-import { prisma } from "@/lib/prisma"; // ⚠️ adjust to your actual Prisma client singleton
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/prisma";
 import { validateSlugFormat } from "@/lib/slug";
+import { handle, requireUserId } from "@/lib/playground/http";
 
-export async function GET(request: NextRequest) {
-  const session = await auth.api.getSession({ headers: request.headers });
+export const GET = handle(async (request) => {
+  await requireUserId(request);
 
-  if (!session?.user) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const rawSlug = request.nextUrl.searchParams.get("slug") ?? "";
+  if (rawSlug.length > 100) {
+    return NextResponse.json({
+      available: false,
+      reason: "Slug is too long.",
+    });
   }
 
-  const slug = (request.nextUrl.searchParams.get("slug") ?? "")
-    .trim()
-    .toLowerCase();
+  const slug = rawSlug.trim().toLowerCase();
   const formatCheck = validateSlugFormat(slug);
 
   if (!formatCheck.valid) {
-    return NextResponse.json({ available: false, reason: formatCheck.reason });
+    return NextResponse.json({
+      available: false,
+      reason: formatCheck.reason,
+    });
   }
 
   const existing = await prisma.playground.findUnique({
     where: { slug },
     select: { id: true },
   });
-
-  console.log("Slug check for:", slug, "Existing:", existing);
 
   if (existing) {
     return NextResponse.json({
@@ -34,4 +37,4 @@ export async function GET(request: NextRequest) {
   }
 
   return NextResponse.json({ available: true });
-}
+}, "Failed to check slug availability.");

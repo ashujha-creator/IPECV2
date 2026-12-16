@@ -1,48 +1,57 @@
 import { z } from "zod";
-import { PLAYGROUND_CONFIG as C } from "@/lib/playground/config";
+import { PLAYGROUND_CONFIG } from "@/lib/playground/config";
 
-const assetId = z.string().regex(/^[\w-]{1,64}$/);
-const assetName = z.string().min(1).max(255);
-
-// ── requests ──────────────────────────────────────────────────────────────
-
-/** Step 1: "I want to upload these files." Sizes are the client's claim, re-checked in commit. */
-export const prepareRequestSchema = z.object({
-  assets: z
-    .array(
-      z.object({
-        id: assetId,
-        name: assetName,
-        size: z.number().int().min(0),
-      }),
-    )
-    .max(C.maxAssets),
+const assetItemSchema = z.object({
+  id: z.string().regex(/^[\w-]{1,64}$/, "Invalid asset id."),
+  name: z.string().min(1, "Asset name is required.").max(255),
 });
 
-/** Step 3: "The files are uploaded, publish." Code travels here; it's small. */
+const uniqueAssetIds = <T extends { id: string }>(items: T[]) =>
+  new Set(items.map((item) => item.id)).size === items.length;
+
+const prepareAssetSchema = assetItemSchema.extend({
+  size: z
+    .number()
+    .int()
+    .nonnegative()
+    .max(
+      PLAYGROUND_CONFIG.maxAssetBytes,
+      `Asset exceeds ${Math.round(PLAYGROUND_CONFIG.maxAssetBytes / (1024 * 1024))} MB limit.`,
+    ),
+});
+
+export const prepareRequestSchema = z.object({
+  assets: z
+    .array(prepareAssetSchema)
+    .max(PLAYGROUND_CONFIG.maxAssets)
+    .refine(uniqueAssetIds, { message: "Duplicate asset IDs are not allowed." }),
+});
+
 export const commitRequestSchema = z.object({
-  publishId: z.string().uuid(),
-  html: z.string().max(C.maxCodeBytes),
-  css: z.string().max(C.maxCodeBytes),
-  javascript: z.string().max(C.maxCodeBytes),
-  // Same list, same order as in prepare: paths are derived from it deterministically.
-  assets: z.array(z.object({ id: assetId, name: assetName })).max(C.maxAssets),
+  publishId: z.string().uuid("Invalid publishId."),
+  html: z.string(),
+  css: z.string(),
+  javascript: z.string(),
+  assets: z
+    .array(assetItemSchema)
+    .max(PLAYGROUND_CONFIG.maxAssets)
+    .refine(uniqueAssetIds, { message: "Duplicate asset IDs are not allowed." }),
 });
 
 export type PrepareRequestDto = z.infer<typeof prepareRequestSchema>;
 export type CommitRequestDto = z.infer<typeof commitRequestSchema>;
 
-// ── responses ─────────────────────────────────────────────────────────────
+export interface SignedAssetUpload {
+  id: string;
+  key: string;
+  token: string;
+  contentType: string;
+}
 
 export interface PrepareResponseDto {
   bucket: string;
   publishId: string;
-  uploads: {
-    id: string; // the asset id from the request
-    key: string; // where to upload in the bucket
-    token: string; // signed upload token for that key
-    contentType: string; // derived from the extension; pass it to the upload
-  }[];
+  uploads: SignedAssetUpload[];
 }
 
 export interface CommitResponseDto {
