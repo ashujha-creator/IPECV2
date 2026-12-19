@@ -1,0 +1,131 @@
+Starting IPEC Next.js production server... 
+
+> ipec-college@0.1.0 start
+> next start --hostname 127.0.0.1
+
+▲ Next.js 16.4.2
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 287ms
+✓ Running next.config.ts took 44ms
+`x-forwarded-host` header with value `127.0.0.1:3000` does not match `origin` header with value `43.225.75.210` from a forwarded Server Actions request. Aborting the action.
+⨯ Error: Invalid Server Actions request.
+    at ignore-listed frames {
+  digest: '2288619355'
+}
+`x-forwarded-host` header with value `127.0.0.1:3000` does not match `origin` header with value `43.225.75.210` from a forwarded Server Actions request. Aborting the action.
+⨯ Error: Invalid Server Actions request.
+    at ignore-listed frames {
+  digest: '2069790966'
+}
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 1 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 2 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 3 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 4 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 5 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 6 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 7 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 8 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 9 }
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 10 }
+Error: The Server Reference ID did not match the expected format. Received "x".
+Read more: https://nextjs.org/docs/messages/failed-to-find-server-action
+    at Object.get (D:\IPEC WEBSITE\IPECV2\.next\server\chunks\ssr\[root-of-the-server]__1qb3lzpx2q147._.js:11:2929)
+Error: The Server Reference ID did not match the expected format. Received "x".
+Read more: https://nextjs.org/docs/messages/failed-to-find-server-action
+    at Object.get (D:\IPEC WEBSITE\IPECV2\.next\server\chunks\ssr\[root-of-the-server]__1qb3lzpx2q147._.js:11:2929)
+Error: The Server Reference ID did not match the expected format. Received "x".
+Read more: https://nextjs.org/docs/messages/failed-to-find-server-action
+    at Object.get (D:\IPEC WEBSITE\IPECV2\.next\server\chunks\ssr\[root-of-the-server]__1qb3lzpx2q147._.js:11:2929)
+Error: The Server Reference ID did not match the expected format. Received "x".
+Read more: https://nextjs.org/docs/messages/failed-to-find-server-action
+    at Object.get (D:\IPEC WEBSITE\IPECV2\.next\server\chunks\ssr\[root-of-the-server]__1qb3lzpx2q147._.js:11:2929)
+Error: The Server Reference ID did not match the expected format. Received "x".
+Read more: https://nextjs.org/docs/messages/failed-to-find-server-action
+    at Object.get (D:\IPEC WEBSITE\IPECV2\.next\server\chunks\ssr\[root-of-the-server]__1qb3lzpx2q147._.js:11:2929)
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 11 }
+^C^CStarting IPEC Next.js production server... 
+
+> ipec-college@0.1.0 start
+> next start --hostname 127.0.0.1
+
+▲ Next.js 16.4.2
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 285ms
+✓ Running next.config.ts took 44ms
+[nav-menu] saveNavMenuAction HIT { expectedVersion: 12 }
+Fetched nav menu record: {
+  id: 'cmx5zyh5e0000e8sc64hp0k0h',
+  key: 'main',
+  content: {
+    items: [
+      [Object], [Object],
+      [Object], [Object],
+      [Object], [Object],
+      [Object], [Object],
+      [Object], [Object]
+    ],
+    schemaVersion: 1
+  },
+  version: 13,
+  createdAt: 2026-12-02T10:42:33.170Z,
+  updatedAt: 2026-12-19T05:33:52.010Z
+}
+Fetched nav menu record: {
+  id: 'cmx5zyh5e0000e8sc64hp0k0h',
+  key: 'main',
+  content: {
+    items: [
+      [Object], [Object],
+      [Object], [Object],
+      [Object], [Object],
+      [Object], [Object],
+      [Object], [Object]
+    ],
+    schemaVersion: 1
+  },
+  version: 13,
+  createdAt: '2026-12-02T10:42:33.170Z',
+  updatedAt: '2026-12-19T05:33:52.010Z'
+}
+^C^CStarting IPEC Next.js production server... 
+
+> ipec-college@0.1.0 start
+> next start --hostname 127.0.0.1
+
+▲ Next.js 16.4.2
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 273ms
+✓ Running next.config.ts took 44ms
+^C^CStarting IPEC Next.js production server... 
+
+> ipec-college@0.1.0 start
+> next start --hostname 127.0.0.1
+
+▲ Next.js 16.4.2
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 270ms
+✓ Running next.config.ts took 44ms
+^C^CStarting IPEC Next.js production server... 
+
+> ipec-college@0.1.0 start
+> next start --hostname 127.0.0.1
+
+▲ Next.js 16.4.2
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 317ms
+✓ Running next.config.ts took 47ms
+^C^CStarting IPEC Next.js production server... 
+
+> ipec-college@0.1.0 start
+> next start --hostname 127.0.0.1
+
+▲ Next.js 16.4.2
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 284ms
+✓ Running next.config.ts took 45ms

@@ -1,9 +1,10 @@
-import { NextResponse } from "next/server";
+import { connection, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { validateSlugFormat } from "@/lib/slug";
 import { handle, requireUserId } from "@/lib/playground/http";
 
 export const GET = handle(async (request) => {
+  await connection();
   await requireUserId(request);
 
   const rawSlug = request.nextUrl.searchParams.get("slug") ?? "";

@@ -2,8 +2,8 @@
 "use server";
 
 import { headers } from "next/headers";
+import { revalidatePath } from "next/cache";
 import { auth } from "@/lib/auth";
-import { revalidateTag, revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { NAV_MENU_KEY } from "@/lib/nav-menu/constants";
 import { parseNavContent } from "@/lib/nav-menu/schema";
@@ -46,8 +46,24 @@ export async function saveNavMenuAction(input: {
   content: unknown;
   expectedVersion: number | null;
 }): Promise<NavActionResult<NavMenuSnapshot>> {
-  if (!(await canEditNav())) return unauthorized();
+  console.log("[nav-menu] saveNavMenuAction HIT", {
+    expectedVersion: input?.expectedVersion,
+  });
+  // 1. Authorization (now guarded so auth/DB errors don't throw HTTP 500)
+  let authorized = false;
+  try {
+    authorized = await canEditNav();
+  } catch (error) {
+    console.error("[nav-menu] auth check failed during save", error);
+    return failure(
+      "UNKNOWN",
+      "Could not verify your session while saving.",
+      [safeErrorMessage(error)],
+    );
+  }
+  if (!authorized) return unauthorized();
 
+  // 2. Version validation
   const expectedVersion = input?.expectedVersion;
   if (expectedVersion !== null && !isValidVersion(expectedVersion)) {
     return failure(
@@ -56,7 +72,18 @@ export async function saveNavMenuAction(input: {
     );
   }
 
-  const parsed = parseNavContent(input.content, "strict");
+  // 3. Content validation (now guarded so schema throws don't cause HTTP 500)
+  let parsed: ReturnType<typeof parseNavContent>;
+  try {
+    parsed = parseNavContent(input.content, "strict");
+  } catch (error) {
+    console.error("[nav-menu] parseNavContent threw during save", error);
+    return failure(
+      "VALIDATION",
+      "The menu data could not be validated.",
+      [safeErrorMessage(error)],
+    );
+  }
   if (!parsed.success) {
     return failure(
       "VALIDATION",
@@ -65,6 +92,7 @@ export async function saveNavMenuAction(input: {
     );
   }
 
+  // 4. Database write & cache revalidation
   try {
     const row =
       expectedVersion === null
@@ -79,9 +107,6 @@ export async function saveNavMenuAction(input: {
             },
           });
 
-    // ==========================================
-    // ADD CACHE INVALIDATION HERE
-    // ==========================================
     revalidatePath("/", "layout");
 
     return {
@@ -101,7 +126,18 @@ export async function saveNavMenuAction(input: {
 export async function deleteNavMenuAction(input: {
   expectedVersion: number;
 }): Promise<NavActionResult> {
-  if (!(await canEditNav())) return unauthorized();
+  let authorized = false;
+  try {
+    authorized = await canEditNav();
+  } catch (error) {
+    console.error("[nav-menu] auth check failed during delete", error);
+    return failure(
+      "UNKNOWN",
+      "Could not verify your session while deleting.",
+      [safeErrorMessage(error)],
+    );
+  }
+  if (!authorized) return unauthorized();
 
   const expectedVersion = input?.expectedVersion;
   if (!isValidVersion(expectedVersion)) {
@@ -117,12 +153,7 @@ export async function deleteNavMenuAction(input: {
     });
 
     if (count > 0) {
-      // ==========================================
-      // ADD CACHE INVALIDATION HERE
-      // ==========================================
-      // Revalidate as layout
       revalidatePath("/", "layout");
-
       return { ok: true, data: undefined };
     }
 
@@ -130,7 +161,9 @@ export async function deleteNavMenuAction(input: {
     return (await menuExists()) ? conflict() : { ok: true, data: undefined };
   } catch (error) {
     console.error("[nav-menu] delete failed", error);
-    return failure("UNKNOWN", "Something went wrong while deleting the menu.");
+    return failure("UNKNOWN", "Something went wrong while deleting the menu.", [
+      safeErrorMessage(error),
+    ]);
   }
 }
 
@@ -159,6 +192,11 @@ function conflict(): Failure {
 
 function isValidVersion(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 1;
+}
+
+function safeErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
 }
 
 async function menuExists(): Promise<boolean> {
@@ -201,7 +239,9 @@ async function handleWriteError(
   }
 
   console.error("[nav-menu] save failed", error);
-  return failure("UNKNOWN", "Something went wrong while saving the menu.");
+  return failure("UNKNOWN", "Something went wrong while saving the menu.", [
+    safeErrorMessage(error),
+  ]);
 }
 
 /**

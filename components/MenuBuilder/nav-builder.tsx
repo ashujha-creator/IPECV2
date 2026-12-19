@@ -183,9 +183,14 @@ export function NavBuilder({
       } else {
         reportFailure(result);
       }
-    } catch {
+    } catch (error) {
+      console.error("[nav-builder] saveNavMenuAction threw:", error);
       toast.error(
         "Couldn't reach the server. Your changes are still here, so try saving again.",
+        {
+          description:
+            error instanceof Error ? error.message : String(error),
+        },
       );
     } finally {
       setIsSaving(false);
@@ -207,10 +212,17 @@ export function NavBuilder({
       } else {
         reportFailure(result);
       }
-    } catch {
-      toast.error("Couldn't reach the server. The menu was not deleted.");
+    } catch (error) {
+      console.error("[nav-builder] saveNavMenuAction threw:", error);
+      toast.error(
+        "Couldn't reach the server. Your changes are still here, so try saving again.",
+        {
+          description:
+            error instanceof Error ? error.message : String(error),
+        },
+      );
     } finally {
-      setIsDeleting(false);
+      setIsSaving(false);
     }
   }
 

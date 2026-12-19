@@ -5,6 +5,17 @@ import { HttpError } from "@/lib/playground/error";
 
 export type PublishRouteContext = { params: Promise<{ id: string }> };
 
+function isNextInternalError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null || !("digest" in error)) {
+    return false;
+  }
+  const digest = (error as { digest: unknown }).digest;
+  return (
+    typeof digest === "string" &&
+    (digest.startsWith("NEXT_") || digest === "HANGING_PROMISE_REJECTION")
+  );
+}
+
 /** Wraps a route handler so thrown HttpErrors and unexpected failures become clean JSON responses. */
 export function handle<Ctx = unknown>(
   fn: (request: NextRequest, ctx: Ctx) => Promise<Response>,
@@ -14,6 +25,9 @@ export function handle<Ctx = unknown>(
     try {
       return await fn(request, ctx);
     } catch (error) {
+      if (isNextInternalError(error)) {
+        throw error;
+      }
       if (error instanceof HttpError) {
         return NextResponse.json(
           { error: error.message },

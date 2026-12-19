@@ -32,6 +32,5 @@ export default async function NavbarServer() {
   } catch (error) {
     console.error("Failed to parse navigation menu content:", error);
   }
-
-  return <NavbarClient items={menuItems} />;
+return <NavbarClient items={menuItems} />;
 }
